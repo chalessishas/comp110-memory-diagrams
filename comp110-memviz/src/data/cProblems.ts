@@ -129,7 +129,7 @@ int main() {
     id: 'c-char',
     group: 'Types',
     title: 'char arithmetic — A → Z',
-    prompt: 'A char is just a small int. Adding 1 to \\\'A\\\' gives \\\'B\\\'. Watch the value flip between number and letter form.',
+    prompt: "A char is just a small int. Adding 1 to 'A' gives 'B'. Watch the value flip between number and letter form.",
     source: `int main() {
     char c = 'A';
     int i = 0;

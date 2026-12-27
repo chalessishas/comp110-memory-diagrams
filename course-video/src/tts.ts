@@ -44,6 +44,7 @@ async function synthesizeStandard(
       model: "qwen3-tts-flash",
       input: { text: text.slice(0, 600), voice, language_type: language },
     }),
+    signal: AbortSignal.timeout(30_000),
   });
 
   if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`);
@@ -52,7 +53,7 @@ async function synthesizeStandard(
   const audioUrl = data.output?.audio?.url;
   if (!audioUrl) throw new Error("TTS: no audio URL");
 
-  const wavRes = await fetch(audioUrl);
+  const wavRes = await fetch(audioUrl, { signal: AbortSignal.timeout(30_000) });
   if (!wavRes.ok) throw new Error(`WAV download: ${wavRes.status}`);
   const buf = Buffer.from(await wavRes.arrayBuffer());
   writeFileSync(outputPath, buf);
@@ -75,9 +76,9 @@ async function serveFileTemporarily(
   });
 
   return new Promise((resolve) => {
-    server.listen(port, () => {
+    server.listen(port, "127.0.0.1", () => {
       resolve({
-        url: `http://localhost:${port}/reference.wav`,
+        url: `http://127.0.0.1:${port}/reference.wav`,
         close: () => server.close(),
       });
     });
@@ -118,6 +119,7 @@ export async function registerCloneVoice(
         max_prompt_audio_length: 30.0,
       },
     }),
+    signal: AbortSignal.timeout(30_000),
   });
 
   if (!res.ok) {
@@ -163,6 +165,7 @@ async function registerCloneVoiceViaUrl(
           max_prompt_audio_length: 30.0,
         },
       }),
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (!res.ok) throw new Error(`Voice registration: ${res.status} ${await res.text()}`);
@@ -191,10 +194,22 @@ function synthesizeClone(
   return new Promise((resolve, reject) => {
     const taskId = randomUUID();
     const chunks: Buffer[] = [];
+    let settled = false;
+    const finishError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      reject(err);
+    };
 
     const ws = new WebSocket(DASHSCOPE_WS_URL, {
       headers: { Authorization: `bearer ${apiKey}` },
     });
+
+    const timeout = setTimeout(() => {
+      ws.close();
+      finishError(new Error("Clone TTS timed out after 60s"));
+    }, 60_000);
 
     ws.on("open", () => {
       ws.send(
@@ -226,7 +241,14 @@ function synthesizeClone(
         return;
       }
 
-      const msg = JSON.parse(data.toString());
+      let msg: { header?: { event?: string } };
+      try {
+        msg = JSON.parse(data.toString()) as { header?: { event?: string } };
+      } catch (err) {
+        ws.close();
+        finishError(new Error(`Clone TTS invalid JSON message: ${(err as Error).message}`));
+        return;
+      }
       const event = msg.header?.event;
 
       if (event === "task-started") {
@@ -243,14 +265,17 @@ function synthesizeClone(
           })
         );
       } else if (event === "task-failed") {
-        reject(new Error(`Clone TTS failed: ${JSON.stringify(msg)}`));
         ws.close();
+        finishError(new Error(`Clone TTS failed: ${JSON.stringify(msg)}`));
       }
     });
 
-    ws.on("error", reject);
+    ws.on("error", (err) => finishError(err instanceof Error ? err : new Error(String(err))));
     ws.on("close", () => {
+      if (settled) return;
+      clearTimeout(timeout);
       if (chunks.length === 0) {
+        settled = true;
         reject(new Error("Clone TTS: no audio data received"));
         return;
       }
@@ -260,6 +285,7 @@ function synthesizeClone(
 
       // Duration from raw audio bytes
       const durationMs = Math.round((audio.length / (SAMPLE_RATE * BYTES_PER_SAMPLE)) * 1000);
+      settled = true;
       resolve({ filePath: outputPath, durationMs });
     });
   });

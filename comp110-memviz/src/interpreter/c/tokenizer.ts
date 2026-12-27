@@ -243,11 +243,31 @@ export function tokenizeC(src: string): CToken[] {
 
 // Replace /* ... */ comment bodies with spaces of equal length so column
 // numbers stay correct in error messages. Newlines inside comments preserve
-// their newline so line numbers also stay correct.
+// their newline so line numbers also stay correct. Skips string literals,
+// char literals, and // line comments so `/*` inside a string is preserved.
 function stripComments(src: string): string {
   let out = ''
   let i = 0
   while (i < src.length) {
+    // Preserve string / char literals verbatim so `/*` inside them isn't stripped.
+    if (src[i] === '"' || src[i] === "'") {
+      const quote = src[i]
+      out += src[i++]
+      while (i < src.length && src[i] !== quote) {
+        if (src[i] === '\\' && i + 1 < src.length) {
+          out += src[i++] + src[i++]
+        } else {
+          out += src[i++]
+        }
+      }
+      if (i < src.length) out += src[i++]
+      continue
+    }
+    // Preserve // line comments until newline so `// /*` doesn't open a block comment.
+    if (src[i] === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') out += src[i++]
+      continue
+    }
     if (src[i] === '/' && src[i + 1] === '*') {
       out += '  ' // for the opening /*
       i += 2

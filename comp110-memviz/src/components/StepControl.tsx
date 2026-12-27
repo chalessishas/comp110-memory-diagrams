@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './StepControl.css'
 
 type Props = {
@@ -15,6 +15,13 @@ type Props = {
   showProgress?: boolean
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.closest('.cm-editor') !== null) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
 export function StepControl({
   total,
   current,
@@ -26,32 +33,43 @@ export function StepControl({
   const [playing, setPlaying] = useState(false)
   const timer = useRef<number | null>(null)
   // Progress fraction in [0,1] for the *current* auto-play tick. Updated on a
-  // rAF loop so it's smooth even at slow speeds; reset to 0 every time the
-  // step advances. When not playing this stays 0 so the bar is flat/hidden.
+  // rAF loop so it's smooth even at slow speeds; only rendered while playing.
   const [progress, setProgress] = useState(0)
 
-  // Auto-play: advance one step every autoSpeedMs while `playing`. The
+  const isPlaying = playing && !disabled && total > 1 && current < total - 1
+
+  const togglePlay = useCallback(() => {
+    if (disabled || total <= 1) return
+    if (isPlaying) {
+      setPlaying(false)
+      return
+    }
+    if (current >= total - 1) {
+      onChange(0)
+    }
+    setProgress(0)
+    setPlaying(true)
+  }, [disabled, total, isPlaying, current, onChange])
+
+  // Auto-play: advance one step every autoSpeedMs while `isPlaying`. The
   // useEffect is re-created whenever current / speed changes so the cadence
   // always matches the latest speed setting, not a stale closure.
   useEffect(() => {
-    if (!playing) return
+    if (!isPlaying) return
     timer.current = window.setInterval(() => {
-      onChange(Math.min(total - 1, current + 1))
+      const next = Math.min(total - 1, current + 1)
+      onChange(next)
+      if (next >= total - 1) setPlaying(false)
     }, autoSpeedMs)
     return () => {
       if (timer.current !== null) window.clearInterval(timer.current)
     }
-  }, [playing, current, total, onChange, autoSpeedMs])
+  }, [isPlaying, current, total, onChange, autoSpeedMs])
 
   // Progress bar animation: independent rAF loop that fills a 0→1 ramp over
-  // the current interval. Resets on each step change; stops when not playing
-  // or when showProgress is off (the state update is harmless but we skip
-  // the work to be tidy).
+  // the current interval. Updates happen exclusively inside the rAF callback.
   useEffect(() => {
-    if (!playing || !showProgress) {
-      setProgress(0)
-      return
-    }
+    if (!isPlaying || !showProgress) return
     const start = performance.now()
     let raf = 0
     const tick = (t: number) => {
@@ -61,41 +79,38 @@ export function StepControl({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, showProgress, autoSpeedMs, current])
-
-  useEffect(() => {
-    if (current >= total - 1) setPlaying(false)
-  }, [current, total])
+  }, [isPlaying, showProgress, autoSpeedMs, current])
 
   // Keyboard shortcuts: ← / → step backward / forward, Space toggles auto-play.
-  // Only fires when focus is NOT inside the code editor (so typing space in
-  // the source isn't hijacked).
+  // Ignored when focus is inside an editor, input, textarea, select, or when
+  // modifier keys (Cmd/Ctrl/Alt) are held.
   useEffect(() => {
     if (disabled) return
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      const inEditor = target?.closest('.cm-editor') !== null
-      if (inEditor) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (isEditableTarget(e.target)) return
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
+        setPlaying(false)
         onChange(Math.max(0, current - 1))
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
+        setPlaying(false)
         onChange(Math.min(total - 1, current + 1))
-      } else if (e.key === ' ' && total > 0) {
+      } else if (e.key === ' ' && total > 1) {
         e.preventDefault()
-        setPlaying((p) => !p)
+        togglePlay()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [current, total, disabled, onChange])
+  }, [current, total, disabled, onChange, togglePlay])
 
   return (
     <div className="step-control" role="toolbar" aria-label="Step navigation">
       <button
         type="button"
-        onClick={() => onChange(0)}
+        onClick={() => { setPlaying(false); onChange(0) }}
         disabled={disabled || current === 0}
         aria-label="Go to first step"
         title="Go to start"
@@ -105,7 +120,7 @@ export function StepControl({
       <button
         type="button"
         className="with-kbd"
-        onClick={() => onChange(Math.max(0, current - 1))}
+        onClick={() => { setPlaying(false); onChange(Math.max(0, current - 1)) }}
         disabled={disabled || current === 0}
         aria-label="Previous step (left arrow)"
         title="Previous step (←)"
@@ -117,7 +132,7 @@ export function StepControl({
         <span className="step-counter" aria-live="polite" aria-atomic="true">
           Step {total === 0 ? 0 : current + 1} / {total}
         </span>
-        {showProgress && playing && (
+        {showProgress && isPlaying && (
           <span
             className="step-progress"
             aria-hidden="true"
@@ -128,7 +143,7 @@ export function StepControl({
       <button
         type="button"
         className="with-kbd"
-        onClick={() => onChange(Math.min(total - 1, current + 1))}
+        onClick={() => { setPlaying(false); onChange(Math.min(total - 1, current + 1)) }}
         disabled={disabled || current >= total - 1}
         aria-label="Next step (right arrow)"
         title="Next step (→)"
@@ -138,14 +153,14 @@ export function StepControl({
       </button>
       <button
         type="button"
-        className={`with-kbd${playing ? ' playing' : ''}`}
-        onClick={() => setPlaying((p) => !p)}
-        disabled={disabled || total === 0}
-        aria-label={playing ? 'Pause auto-play (space)' : 'Start auto-play (space)'}
-        aria-pressed={playing}
-        title={playing ? 'Pause (space)' : 'Auto-play (space)'}
+        className={`with-kbd${isPlaying ? ' playing' : ''}`}
+        onClick={togglePlay}
+        disabled={disabled || total <= 1}
+        aria-label={isPlaying ? 'Pause auto-play (space)' : 'Start auto-play (space)'}
+        aria-pressed={isPlaying}
+        title={isPlaying ? 'Pause (space)' : 'Auto-play (space)'}
       >
-        <span>{playing ? '⏸ Pause' : '▶ Auto'}</span>
+        <span>{isPlaying ? '⏸ Pause' : '▶ Auto'}</span>
         <kbd aria-hidden="true">Space</kbd>
       </button>
     </div>

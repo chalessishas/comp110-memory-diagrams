@@ -2,6 +2,7 @@
 // Produces an AST matching types.ts. Throws ParseError with a line number.
 
 import type {
+  AssertStmt,
   AssignStmt,
   AttrAssignStmt,
   AttrExpr,
@@ -105,6 +106,7 @@ class Parser {
     if (t.kind === 'KEYWORD' && t.value === 'while') return this.parseWhile()
     if (t.kind === 'KEYWORD' && t.value === 'for') return this.parseFor()
     if (t.kind === 'KEYWORD' && t.value === 'return') return this.parseReturn()
+    if (t.kind === 'KEYWORD' && t.value === 'assert') return this.parseAssert()
     // Import statements are parsed and silently ignored — they don't affect
     // the memory diagram since all supported names are built in.
     if (
@@ -496,7 +498,25 @@ class Parser {
       this.consume()
       return t.value
     }
+    // Forward-reference type annotations written as string literals, e.g.
+    // `next: "Node | None"` in recursive class definitions.
+    if (t.kind === 'STRING') {
+      this.consume()
+      return t.value
+    }
     throw new ParseError(`expected type annotation, got '${t.value}'`, t.line)
+  }
+
+  private parseAssert(): AssertStmt {
+    const assertTok = this.expect('KEYWORD', 'assert')
+    const condition = this.parseExpr()
+    let message: Expr | null = null
+    if (this.match('COMMA')) {
+      this.consume()
+      message = this.parseExpr()
+    }
+    this.expect('NEWLINE')
+    return { kind: 'assert', condition, message, line: assertTok.line }
   }
 
   private parseReturn(): ReturnStmt {
@@ -573,7 +593,7 @@ class Parser {
     // Python supports chained comparisons: `a < b < c` means
     // `(a < b) and (b < c)`. We collect every (op, right) pair then fold
     // into an `and` chain. Mixed ops work: `0 <= i < len(xs)` is valid.
-    let left = this.parseAdd()
+    const left = this.parseAdd()
     const chain: { op: CompareOp['op']; right: Expr; line: number }[] = []
     while (true) {
       if (this.match('CMP')) {

@@ -15,5 +15,13 @@ ai-vtuber/
 *.jpg
 !comp110-memviz/public/og.png
 
-# Misc
+# Misc & Build Artifacts
 node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+coverage/
+.env
+.env.*
+!.env.example

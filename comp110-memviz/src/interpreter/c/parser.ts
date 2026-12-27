@@ -111,7 +111,7 @@ class Parser {
     this.expect('RPAREN')
     this.expect('LBRACE')
     const body: CStmt[] = []
-    while (!this.match('RBRACE')) {
+    while (!this.match('RBRACE') && !this.match('EOF')) {
       body.push(this.parseStmt())
     }
     const lineEnd = this.peek().line
@@ -127,7 +127,7 @@ class Parser {
     if (t.kind === 'LBRACE') {
       this.consume()
       const body: CStmt[] = []
-      while (!this.match('RBRACE')) body.push(this.parseStmt())
+      while (!this.match('RBRACE') && !this.match('EOF')) body.push(this.parseStmt())
       this.expect('RBRACE')
       return { kind: 'block', body, line: t.line }
     }
@@ -279,7 +279,7 @@ class Parser {
     if (this.match('LBRACE')) {
       this.consume()
       const body: CStmt[] = []
-      while (!this.match('RBRACE')) body.push(this.parseStmt())
+      while (!this.match('RBRACE') && !this.match('EOF')) body.push(this.parseStmt())
       this.expect('RBRACE')
       return body
     }
@@ -372,6 +372,17 @@ class Parser {
 
   parseUnary(): CExpr {
     const t = this.peek()
+    if (t.kind === 'INC' || t.kind === 'DEC') {
+      this.consume()
+      const target = this.expect('NAME')
+      return {
+        kind: 'updateExpr',
+        op: t.value as '++' | '--',
+        prefix: true,
+        target: target.value,
+        line: t.line,
+      }
+    }
     if (t.kind === 'OP' && (t.value === '-' || t.value === '+')) {
       this.consume()
       const operand = this.parseUnary()
@@ -441,6 +452,20 @@ class Parser {
         }
         this.expect('RPAREN')
         e = { kind: 'call', callee: e.name, args, line: t.line }
+        continue
+      }
+      if (this.match('INC') || this.match('DEC')) {
+        if (e.kind !== 'name') {
+          throw new CParseError(`increment/decrement requires a variable`, this.peek().line)
+        }
+        const t = this.consume()
+        e = {
+          kind: 'updateExpr',
+          op: t.value as '++' | '--',
+          prefix: false,
+          target: e.name,
+          line: t.line,
+        }
         continue
       }
       break

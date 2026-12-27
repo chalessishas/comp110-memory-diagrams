@@ -144,6 +144,7 @@ export type Program = {
 export type Stmt =
   | FunctionDef
   | ReturnStmt
+  | AssertStmt
   | ExprStmt
   | AssignStmt
   | AttrAssignStmt
@@ -153,6 +154,13 @@ export type Stmt =
   | WhileStmt
   | ForStmt
   | ClassDef
+
+export type AssertStmt = {
+  kind: 'assert'
+  condition: Expr
+  message: Expr | null
+  line: number
+}
 
 // `target[start:stop] = value` — in-place replace of a list's elements
 // with the new iterable's contents. `xs[:] = other` is the common form.

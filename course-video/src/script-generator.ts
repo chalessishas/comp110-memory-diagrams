@@ -138,6 +138,7 @@ async function generateWithDeepSeek(userMessage: string): Promise<CourseScript> 
       max_tokens: 8192,
       response_format: { type: "json_object" },
     }),
+    signal: AbortSignal.timeout(90_000),
   });
 
   if (!res.ok) {

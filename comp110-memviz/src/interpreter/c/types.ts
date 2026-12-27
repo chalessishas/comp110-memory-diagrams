@@ -209,6 +209,15 @@ export type CExpr =
   | CSizeofExpr
   | CCastExpr
   | CAssignExpr // C allows `x = 5` as expression (returns the value)
+  | CUpdateExpr // ++x / --x / x++ / x--
+
+export type CUpdateExpr = {
+  kind: 'updateExpr'
+  op: '++' | '--'
+  prefix: boolean
+  target: string
+  line: number
+}
 
 export type CIntLit = { kind: 'intLit'; v: number; line: number }
 export type CCharLit = { kind: 'charLit'; v: number; line: number } // 'a' = 97

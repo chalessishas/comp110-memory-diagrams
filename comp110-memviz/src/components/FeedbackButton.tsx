@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { track } from '@vercel/analytics'
 import './FeedbackButton.css'
 
@@ -16,8 +16,25 @@ export function FeedbackButton({ hidden }: { hidden?: boolean }) {
   const [phase, setPhase] = useState<Phase>('collapsed')
   const [vote, setVote] = useState<Vote | null>(null)
   const [note, setNote] = useState('')
+  const closeTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+    }
+  }, [])
 
   if (hidden) return null
+
+  const showThanksAndCollapse = () => {
+    setNote('')
+    setPhase('thanks')
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null
+      setPhase('collapsed')
+    }, 2400)
+  }
 
   const castVote = (v: Vote) => {
     setVote(v)
@@ -30,9 +47,7 @@ export function FeedbackButton({ hidden }: { hidden?: boolean }) {
     if (vote && trimmed.length > 0) {
       track('feedback_note', { vote, note: trimmed })
     }
-    setNote('')
-    setPhase('thanks')
-    setTimeout(() => setPhase('collapsed'), 2400)
+    showThanksAndCollapse()
   }
 
   if (phase === 'collapsed') {
@@ -81,7 +96,7 @@ export function FeedbackButton({ hidden }: { hidden?: boolean }) {
           />
           <div className="fb-btns">
             <button type="button" onClick={submitNote}>Send</button>
-            <button type="button" className="fb-skip" onClick={() => setPhase('thanks')}>Skip</button>
+            <button type="button" className="fb-skip" onClick={showThanksAndCollapse}>Skip</button>
           </div>
         </>
       )}

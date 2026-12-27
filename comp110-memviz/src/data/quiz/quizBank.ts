@@ -138,7 +138,7 @@ const TYPES_EXPRESSIONS: Question[] = [
       '',
       'adjust(value=3)',
     ].join('\n'),
-    acceptedValues: ['"Amount: 6"', 'Amount: 6'],
+    acceptedValues: ['"Amount: 6"', "'Amount: 6'", 'Amount: 6'],
     preferredValue: '"Amount: 6"',
     acceptedTypes: ['str'],
     preferredType: 'str',
@@ -199,7 +199,7 @@ const TYPES_EXPRESSIONS: Question[] = [
     type: 'evaluate',
     prompt: 'Fully evaluate. If erroneous, answer "Error".',
     code: 'int("1") + "2"',
-    acceptedValues: ['Error'],
+    acceptedValues: ['Error', 'TypeError'],
     preferredValue: 'Error',
     acceptedTypes: [],
     preferredType: '',
@@ -432,7 +432,7 @@ const FUNCTION_WRITING: Question[] = [
     sampleAnswer: 'get_info("yippee")',
     validators: [
       { kind: 'regex', pattern: 'get_info\\s*\\(', weight: 0.4, label: 'Calls get_info(' },
-      { kind: 'regex', pattern: '"yippee"', weight: 0.4, label: 'Argument is the string "yippee"' },
+      { kind: 'regex', pattern: '["\']yippee["\']', weight: 0.4, label: 'Argument is the string "yippee"' },
       { kind: 'not-contains', needle: 'def ', weight: 0.1, label: 'Is a call, not a definition' },
       { kind: 'not-contains', needle: 'print', weight: 0.1, label: 'Just the call (do not wrap in print)' },
     ],
@@ -478,8 +478,8 @@ const CONDITIONALS_BOOLEAN: Question[] = [
       { label: 'and', value: 'and' },
       { label: 'not', value: 'not' },
     ],
-    answer: 3,
-    explanation: 'Python precedence: not > and > or, and comparisons (>) are evaluated before any of the boolean operators.',
+    answer: 1,
+    explanation: 'Python precedence (highest to lowest): comparisons (>) > not > and > or.',
   },
   {
     id: 'cb-q01-1.9',
@@ -530,10 +530,11 @@ const CONDITIONALS_BOOLEAN: Question[] = [
       '    return "Not likely"',
     ].join('\n'),
     validators: [
-      { kind: 'contains', needle: '"Perhaps"', weight: 0.2, label: 'Returns "Perhaps" for num < 3' },
-      { kind: 'contains', needle: '"Sure!"', weight: 0.2, label: 'Returns "Sure!" for num > 10' },
-      { kind: 'contains', needle: '"Not likely"', weight: 0.2, label: 'Returns "Not likely" otherwise' },
-      { kind: 'regex', pattern: '\\belif\\b|\\b(if|else).*\\n.*if\\b', flags: 'gm', weight: 0.4, label: 'Uses elif (no nested if)' },
+      { kind: 'regex', pattern: '["\']Perhaps["\']', weight: 0.2, label: 'Returns "Perhaps" for num < 3' },
+      { kind: 'regex', pattern: '["\']Sure!["\']', weight: 0.2, label: 'Returns "Sure!" for num > 10' },
+      { kind: 'regex', pattern: '["\']Not likely["\']', weight: 0.2, label: 'Returns "Not likely" otherwise' },
+      { kind: 'regex', pattern: '\\belif\\b|\\bif\\b[\\s\\S]*\\bif\\b', weight: 0.2, label: 'Uses elif or flat sequential if statements' },
+      { kind: 'regex', pattern: '^(?![\\s\\S]*\\belse\\s*:\\s*\\r?\\n\\s+if\\b)', weight: 0.2, label: 'Does not nest an if inside else' },
     ],
   },
 ]
@@ -649,7 +650,7 @@ const RECURSION: Question[] = [
     sampleAnswer: 'inquire(num=2)',
     validators: [
       { kind: 'regex', pattern: 'inquire\\s*\\(', weight: 0.5, label: 'Calls inquire(' },
-      { kind: 'regex', pattern: '\\b(0|1|2|-\\d+)\\b', weight: 0.5, label: 'Argument is an int < 3' },
+      { kind: 'regex', pattern: '(?:^|[^0-9.])(?:[012]|-\\d+)(?!\\d)', weight: 0.5, label: 'Argument is an int < 3' },
       { kind: 'not-contains', needle: 'print', weight: 0, label: 'Just the call' },
     ],
   },
@@ -662,7 +663,7 @@ const RECURSION: Question[] = [
     sampleAnswer: 'inquire(num=12)',
     validators: [
       { kind: 'regex', pattern: 'inquire\\s*\\(', weight: 0.5, label: 'Calls inquire(' },
-      { kind: 'regex', pattern: '\\b(1[1-9]|[2-9]\\d+)\\b', weight: 0.5, label: 'Argument is an int > 10' },
+      { kind: 'regex', pattern: '\\b(1[1-9]|[2-9]\\d|\\d{3,})\\b', weight: 0.5, label: 'Argument is an int > 10' },
     ],
   },
 ]
@@ -907,7 +908,7 @@ const COLLECTIONS: Question[] = [
     code: 'fall_items: list[str] = ["sweater", "leaf", "campfire", "pumpkin"]',
     sampleAnswer: 'fall_items.append("pie")',
     validators: [
-      { kind: 'regex', pattern: 'fall_items\\.append\\s*\\(\\s*"pie"\\s*\\)', weight: 1, label: 'Calls fall_items.append("pie")' },
+      { kind: 'regex', pattern: 'fall_items\\.append\\s*\\(\\s*["\']pie["\']\\s*\\)', weight: 1, label: 'Calls fall_items.append("pie")' },
     ],
     partialCreditRules: [
       { description: 'Subscription assignment like `fall_items[4] = "pie"` only works if the list has 5+ slots — append is the safe idiom.', deduction: 0 },
@@ -921,7 +922,7 @@ const COLLECTIONS: Question[] = [
     code: 'fall_items: list[str] = ["sweater", "leaf", "campfire", "pumpkin"]',
     sampleAnswer: 'fall_items[3] = "gourd"',
     validators: [
-      { kind: 'regex', pattern: 'fall_items\\[\\s*3\\s*\\]\\s*=\\s*"gourd"', weight: 1, label: 'Reassigns index 3' },
+      { kind: 'regex', pattern: 'fall_items\\[\\s*3\\s*\\]\\s*=\\s*["\']gourd["\']', weight: 1, label: 'Reassigns index 3' },
     ],
   },
   {
@@ -932,7 +933,7 @@ const COLLECTIONS: Question[] = [
     code: 'fall_items: list[str] = ["sweater", "leaf", "campfire", "pumpkin"]',
     sampleAnswer: 'fall_items.pop(1)',
     validators: [
-      { kind: 'regex', pattern: 'fall_items\\.(pop\\s*\\(\\s*1\\s*\\)|remove\\s*\\(\\s*"leaf"\\s*\\))', weight: 1, label: 'Removes the right element by index 1 or value "leaf"' },
+      { kind: 'regex', pattern: 'fall_items\\.(pop\\s*\\(\\s*1\\s*\\)|remove\\s*\\(\\s*["\']leaf["\']\\s*\\))', weight: 1, label: 'Removes the right element by index 1 or value "leaf"' },
     ],
   },
 ]
@@ -962,7 +963,7 @@ const FUNCTION_WRITING_FULL: Question[] = [
       { kind: 'regex', pattern: ':\\s*list\\[str\\]', weight: 0.15, label: 'Parameter typed list[str]' },
       { kind: 'regex', pattern: '->\\s*dict\\[str\\s*,\\s*int\\]\\s*:', weight: 0.15, label: 'Returns dict[str, int]' },
       { kind: 'regex', pattern: '\\b(for|while)\\b', weight: 0.2, label: 'Uses a loop' },
-      { kind: 'regex', pattern: '\\bin\\s+counts\\b|\\bnot\\s+in\\s+\\w+\\b', weight: 0.2, label: 'Checks membership in the accumulating dict' },
+      { kind: 'regex', pattern: '\\b(?:not\\s+)?in\\s+\\w+\\b', weight: 0.2, label: 'Checks membership in the accumulating dict' },
       { kind: 'regex', pattern: 'return\\s+\\w+', weight: 0.2, label: 'Returns the populated dict' },
     ],
   },
@@ -1246,7 +1247,7 @@ const LINKED_LISTS: Question[] = [
     type: 'evaluate',
     prompt: 'Print the output.',
     code: [LINKED_LIST_NODE_PREFACE, '', 'print(venus)'].join('\n'),
-    acceptedValues: ['31 -> 4 -> None', '"31 -> 4 -> None"'],
+    acceptedValues: ['31 -> 4 -> None', '"31 -> 4 -> None"', "'31 -> 4 -> None'"],
     preferredValue: '31 -> 4 -> None',
     acceptedTypes: ['str'],
     preferredType: 'str',
@@ -1284,7 +1285,7 @@ const LINKED_LISTS: Question[] = [
     code: [LINKED_LIST_NODE_PREFACE, '', 'print(venus.next.next)'].join('\n'),
     acceptedValues: ['None'],
     preferredValue: 'None',
-    acceptedTypes: ['NoneType'],
+    acceptedTypes: ['NoneType', 'None'],
     preferredType: 'NoneType',
   },
   {
@@ -1305,7 +1306,7 @@ const LINKED_LISTS: Question[] = [
     validators: [
       { kind: 'regex', pattern: '\\bbrooks\\s*:\\s*Author', weight: 0.4, label: 'Variable typed `brooks: Author`' },
       { kind: 'regex', pattern: '=\\s*Author\\s*\\(', weight: 0.3, label: 'Calls Author(' },
-      { kind: 'regex', pattern: '"Fred Brooks"', weight: 0.2, label: '"Fred Brooks" passed as name' },
+      { kind: 'regex', pattern: '["\']Fred Brooks["\']', weight: 0.2, label: '"Fred Brooks" passed as name' },
       { kind: 'regex', pattern: '\\[\\s*\\]', weight: 0.1, label: 'Empty list `[]` for books' },
     ],
   },
@@ -1317,7 +1318,7 @@ const LINKED_LISTS: Question[] = [
     sampleAnswer: 'brooks.write_book("Mythical Man-Month", 1975)',
     validators: [
       { kind: 'regex', pattern: 'brooks\\.write_book\\s*\\(', weight: 0.5, label: 'Calls brooks.write_book(' },
-      { kind: 'regex', pattern: '"Mythical Man-Month"', weight: 0.3, label: 'Title is "Mythical Man-Month"' },
+      { kind: 'regex', pattern: '["\']Mythical Man-Month["\']', weight: 0.3, label: 'Title is "Mythical Man-Month"' },
       { kind: 'regex', pattern: '\\b1975\\b', weight: 0.2, label: 'Year is 1975' },
     ],
   },

@@ -303,6 +303,7 @@ function inferEvent(narration: string, error: string | null): SnapshotEvent {
   if (
     n.startsWith('Condition ') ||
     n.startsWith('All conditions') ||
+    n.startsWith('Assertion ') ||
     n.startsWith('while condition') ||
     n.startsWith('for loop') // covers "for loop iteration N" + "for loop finished"
   ) {
@@ -333,6 +334,7 @@ function push(state: State, snapshot: Snapshot) {
 }
 
 const BUILTINS = new Set(['print', 'len', 'int', 'str', 'float', 'range'])
+const MAX_CALL_DEPTH = 200
 
 // The active frame is the topmost non-retired frame. Retired frames stay in
 // the stack for visualization but aren't the "current" execution context.
@@ -992,6 +994,13 @@ function callUserFunction(
   selfValue: Value | null,
   displayName: string,
 ): Value {
+  const activeDepth = state.stack.reduce((n, f) => n + (f.retired ? 0 : 1), 0)
+  if (activeDepth >= MAX_CALL_DEPTH) {
+    throw new RuntimeErrorSignal(
+      `RecursionError on line ${callLine}: maximum recursion depth exceeded (${MAX_CALL_DEPTH})`,
+      callLine,
+    )
+  }
   // When selfValue is provided, the method's first declared param is `self`
   // and it is filled from selfValue rather than argValues.
   const params = fn.params
@@ -1132,13 +1141,7 @@ function applyBuiltin(
   const values = args.map((a) => a.value)
   switch (name) {
     case 'print': {
-      if (values.length !== 1) {
-        throw new RuntimeErrorSignal(
-          `Function Call Error on Line ${expr.line}: print takes 1 arg, got ${values.length}`,
-          expr.line,
-        )
-      }
-      const line = toStr(state, values[0], expr.line)
+      const line = values.map((v) => toStr(state, v, expr.line)).join(' ')
       state.output.push(line)
       push(state, snap(state, expr.line, `Printed '${line}' to Output.`))
       return { kind: 'none' }
@@ -1155,9 +1158,10 @@ function applyBuiltin(
       if (arg.kind === 'ref') {
         const obj = state.heap.find((h) => h.id === arg.id)
         if (obj && obj.kind === 'list') return { kind: 'int', v: listLength(obj) }
+        if (obj && obj.kind === 'dict') return { kind: 'int', v: dictKeys(obj).length }
       }
       throw new RuntimeErrorSignal(
-        `Function Call Error on Line ${expr.line}: len() supports string or list`,
+        `Function Call Error on Line ${expr.line}: len() supports string, list, or dict`,
         expr.line,
       )
     }
@@ -1227,6 +1231,15 @@ function execStmt(state: State, stmt: Stmt) {
     case 'return': {
       const v = stmt.expr ? evalExpr(state, stmt.expr) : ({ kind: 'none' } as Value)
       throw new ReturnSignal(v)
+    }
+    case 'assert': {
+      const cond = evalExpr(state, stmt.condition)
+      if (!truthy(cond)) {
+        const detail = stmt.message ? `: ${toStr(state, evalExpr(state, stmt.message), stmt.line)}` : ''
+        throw new RuntimeErrorSignal(`AssertionError on line ${stmt.line}${detail}`, stmt.line)
+      }
+      push(state, snap(state, stmt.line, `Assertion passed on line ${stmt.line}.`))
+      return
     }
     case 'exprStmt': {
       evalExpr(state, stmt.expr)

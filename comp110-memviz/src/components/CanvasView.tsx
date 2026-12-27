@@ -5,6 +5,7 @@ import {
   BackgroundVariant,
   Controls,
   Handle,
+  Panel,
   Position,
   useNodesState,
   useEdgesState,
@@ -150,17 +151,21 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
           ))}
         </div>
       )}
-      {/* Always render the target handle so collapsed nodes still receive arrows */}
+      {/* Always render the target handle (and a fallback source handle when
+          collapsed) so folding a node never leaves edges dangling. */}
       <Handle type="target" position={Position.Left} id="t" className="cv-handle cv-handle-target" />
+      {collapsed && refRowIdxs.size > 0 && (
+        <Handle type="source" position={Position.Right} id="collapsed-out" className="cv-handle" />
+      )}
     </div>
   )
 }
 
 function HeapNode({ data }: NodeProps<Node<HeapNodeData>>) {
   const { obj, collapsed, onToggle, refRowIdxs } = data
-  let body: React.ReactNode = null
-  let label = ''
-  let kindCls = ''
+  let body: React.ReactNode
+  let label: string
+  let kindCls: string
   if (obj.kind === 'function') {
     label = `fn ${obj.lineStart}–${obj.lineEnd}`
     kindCls = 'kind-fn'
@@ -254,6 +259,9 @@ function HeapNode({ data }: NodeProps<Node<HeapNodeData>>) {
       </div>
       {!collapsed && <div className="cv-body">{body}</div>}
       <Handle type="target" position={Position.Left} id="t" className="cv-handle cv-handle-target" />
+      {collapsed && refRowIdxs.size > 0 && (
+        <Handle type="source" position={Position.Right} id="collapsed-out" className="cv-handle" />
+      )}
     </div>
   )
 }
@@ -344,7 +352,7 @@ function build(snapshot: Snapshot, collapsed: Record<string, boolean>, toggle: (
     groups.forEach((g, gi) => {
       const latest = g.items[g.items.length - 1]
       if (latest && !latest.retired && latest.value.kind === 'ref') {
-        edges.push(makeEdge(id, `b-${gi}`, latest.value.id, color, g.name))
+        edges.push(makeEdge(id, isCol ? 'collapsed-out' : `b-${gi}`, latest.value.id, color, g.name, `b-${gi}`))
       }
     })
   })
@@ -371,21 +379,23 @@ function build(snapshot: Snapshot, collapsed: Record<string, boolean>, toggle: (
       groupByName(obj.attrs).forEach((g, gi) => {
         const latest = g.items[g.items.length - 1]
         if (latest && !latest.retired && latest.value.kind === 'ref') {
-          edges.push(makeEdge(id, `a-${gi}`, latest.value.id, color, g.name))
+          edges.push(makeEdge(id, isCol ? 'collapsed-out' : `a-${gi}`, latest.value.id, color, g.name, `a-${gi}`))
         }
       })
     } else if (obj.kind === 'list') {
       groupByIndex(obj.slots).forEach((g, gi) => {
         const latest = g.items[g.items.length - 1]
         if (latest && !latest.retired && latest.value.kind === 'ref') {
-          edges.push(makeEdge(id, `s-${gi}`, latest.value.id, color, `[${g.index}]`))
+          edges.push(makeEdge(id, isCol ? 'collapsed-out' : `s-${gi}`, latest.value.id, color, `[${g.index}]`, `s-${gi}`))
         }
       })
     } else if (obj.kind === 'dict') {
       groupByName(obj.entries).forEach((g, gi) => {
         const latest = g.items[g.items.length - 1]
         if (latest && !latest.retired && latest.value.kind === 'ref') {
-          edges.push(makeEdge(id, `e-${gi}`, latest.value.id, color, g.name))
+          edges.push(
+            makeEdge(id, isCol ? 'collapsed-out' : `e-${gi}`, latest.value.id, color, dictKeyDisplay(g.name), `e-${gi}`),
+          )
         }
       })
     }
@@ -394,9 +404,16 @@ function build(snapshot: Snapshot, collapsed: Record<string, boolean>, toggle: (
   return { nodes, edges }
 }
 
-function makeEdge(sourceId: string, sourceHandle: string, heapId: number, color: string, label: string): Edge {
+function makeEdge(
+  sourceId: string,
+  sourceHandle: string,
+  heapId: number,
+  color: string,
+  label: string,
+  edgeKey: string,
+): Edge {
   return {
-    id: `e-${sourceId}-${sourceHandle}-${heapId}`,
+    id: `e-${sourceId}-${edgeKey}-${heapId}`,
     source: sourceId,
     sourceHandle,
     target: `heap-${heapId}`,
@@ -516,6 +533,16 @@ export function CanvasView({ snapshot }: Props) {
           color="#94a3b8"
         />
         <Controls showInteractive={false} />
+        {snapshot.output.length > 0 && (
+          <Panel position="top-right" className="cv-output-panel" aria-label="Program output">
+            <div className="cv-output-title">Output</div>
+            <div className="cv-output-lines">
+              {snapshot.output.map((line, i) => (
+                <div key={i} className="cv-output-line">{line}</div>
+              ))}
+            </div>
+          </Panel>
+        )}
       </ReactFlow>
     </div>
   )

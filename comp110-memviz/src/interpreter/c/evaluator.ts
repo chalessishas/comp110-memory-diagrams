@@ -31,6 +31,8 @@ type State = {
   step: number
 }
 
+const MAX_CALL_DEPTH = 200
+
 export class CRuntimeError extends Error {
   line: number
   constructor(message: string, line: number) {
@@ -254,7 +256,8 @@ function execFor(state: State, stmt: {
     iter++
     const condValue = stmt.condition ? evalExpr(state, stmt.condition) : { kind: 'int' as const, v: 1 }
     if (!truthy(condValue)) {
-      snap(state, stmt.line, `for condition false — exiting loop after ${iter - 1} iteration${iter === 1 ? '' : 's'}.`, 'control')
+      const count = iter - 1
+      snap(state, stmt.line, `for condition false — exiting loop after ${count} iteration${count === 1 ? '' : 's'}.`, 'control')
       return
     }
     snap(state, stmt.line, `for iteration ${iter} enters body.`, 'control')
@@ -327,7 +330,22 @@ function evalExpr(state: State, expr: CExpr): CValue {
       target.frame.bindings.push({
         name: expr.target, type: cloneType(target.binding.type), value: newValue, retired: false,
       })
+      snap(state, expr.line, `${expr.target} = ${valueToDisplay(newValue)}.`, 'assign')
       return newValue
+    }
+    case 'updateExpr': {
+      const target = lookupBinding(state, expr.target)
+      if (target === null) throw new CRuntimeError(`unknown variable '${expr.target}'`, expr.line)
+      const oldVal = target.binding.value
+      const n = asInt(oldVal, expr.line)
+      const delta = expr.op === '++' ? 1 : -1
+      const newValue = coerceToType({ kind: 'int', v: n + delta }, target.binding.type, expr.line)
+      target.binding.retired = true
+      target.frame.bindings.push({
+        name: expr.target, type: cloneType(target.binding.type), value: newValue, retired: false,
+      })
+      snap(state, expr.line, `${expr.target} = ${valueToDisplay(newValue)}.`, 'assign')
+      return expr.prefix ? newValue : cloneValue(oldVal)
     }
     case 'addrOf':
     case 'deref':
@@ -398,6 +416,10 @@ function evalCall(state: State, expr: { callee: string; args: CExpr[]; line: num
 }
 
 function callFunction(state: State, fn: CFunctionDef, args: CValue[], callerLine: number): CValue | null {
+  const activeDepth = state.stack.reduce((n, f) => n + (f.retired ? 0 : 1), 0)
+  if (activeDepth >= MAX_CALL_DEPTH) {
+    throw new CRuntimeError(`maximum recursion depth exceeded (${MAX_CALL_DEPTH})`, callerLine || fn.lineStart)
+  }
   const frame: CFrame = {
     name: fn.name,
     returnAddress: callerLine || null,
@@ -509,21 +531,19 @@ function topFrame(state: State): CFrame {
 }
 
 function lookupBinding(state: State, name: string): { binding: CBinding; frame: CFrame } | null {
-  // Walk from the top non-retired frame down to Globals, returning the
-  // newest non-retired binding for that name.
-  for (let i = state.stack.length - 1; i >= 0; i--) {
-    const frame = state.stack[i]
-    if (frame.retired) continue
-    for (let j = frame.bindings.length - 1; j >= 0; j--) {
-      const b = frame.bindings[j]
-      if (b.name === name && !b.retired) return { binding: b, frame }
-    }
+  // C is lexically scoped: check only the current active frame and Globals,
+  // never intermediate caller frames on the call stack.
+  const cur = topFrame(state)
+  for (let j = cur.bindings.length - 1; j >= 0; j--) {
+    const b = cur.bindings[j]
+    if (b.name === name && !b.retired) return { binding: b, frame: cur }
   }
-  // Fallback: search Globals (always frame 0) for non-retired bindings.
   const globals = state.stack[0]
-  for (let j = globals.bindings.length - 1; j >= 0; j--) {
-    const b = globals.bindings[j]
-    if (b.name === name && !b.retired) return { binding: b, frame: globals }
+  if (cur !== globals) {
+    for (let j = globals.bindings.length - 1; j >= 0; j--) {
+      const b = globals.bindings[j]
+      if (b.name === name && !b.retired) return { binding: b, frame: globals }
+    }
   }
   return null
 }
@@ -580,10 +600,19 @@ function typeToStr(t: CType): string {
   }
 }
 
+function printableChar(code: number): string {
+  if (code === 10) return '\\n'
+  if (code === 9) return '\\t'
+  if (code === 0) return '\\0'
+  if (code === 13) return '\\r'
+  if (code >= 32 && code <= 126) return String.fromCharCode(code)
+  return `\\x${code.toString(16).padStart(2, '0')}`
+}
+
 function valueToDisplay(v: CValue): string {
   switch (v.kind) {
     case 'int': return String(v.v)
-    case 'char': return `'${String.fromCharCode(v.v)}' (${v.v})`
+    case 'char': return `'${printableChar(v.v)}' (${v.v})`
     case 'ptr': return v.address === 0 ? 'NULL' : `0x${v.address.toString(16)}`
     case 'uninit': return '?'
   }

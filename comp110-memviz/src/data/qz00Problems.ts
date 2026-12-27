@@ -608,17 +608,17 @@ print(team1)\n`,
     prompt: "Two classes with __init__ and __str__. Watch drawbridge_up get struck through on close().",
     group: "OOP",
     source: `class Knight:
-    \"\"\"A medieval Knight.\"\"\"
+    """A medieval Knight."""
     name: str
 
     def __init__(self, name: str):
         self.name = name
 
     def __str__(self) -> str:
-        return f\"Sir {self.name}\"
+        return f"Sir {self.name}"
 
 class Castle:
-    \"\"\"A medieval castle with a drawbridge.\"\"\"
+    """A medieval castle with a drawbridge."""
     guard: Knight
     drawbridge_up: bool
 
@@ -628,26 +628,26 @@ class Castle:
 
     def __str__(self) -> str:
         if self.drawbridge_up:
-            return f\"Guarded by {self.guard} and closed to outsiders!\"
+            return f"Guarded by {self.guard} and closed to outsiders!"
         else:
-            return f\"Guarded by {self.guard} but open to all!\"
+            return f"Guarded by {self.guard} but open to all!"
 
     def open(self) -> None:
         if self.drawbridge_up:
-            print(\"Let down the bridge!\")
+            print("Let down the bridge!")
             self.drawbridge_up = False
         else:
-            print(\"Already open!\")
+            print("Already open!")
 
     def close(self) -> None:
         if not self.drawbridge_up:
-            print(\"Pull up the bridge!\")
+            print("Pull up the bridge!")
             self.drawbridge_up = True
         else:
-            print(\"Already closed!\")
+            print("Already closed!")
 
 
-lancelot: Knight = Knight(\"Lancelot\")
+lancelot: Knight = Knight("Lancelot")
 my_castle: Castle = Castle(lancelot, False)
 print(my_castle)
 my_castle.close()

@@ -217,3 +217,40 @@
 .react-flow__edge-path {
   stroke-linecap: round;
 }
+
+.cv-output-panel {
+  max-width: 240px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  padding: 6px 8px;
+}
+
+.cv-output-title {
+  font-family: 'Cabin', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #1e7084;
+  margin-bottom: 4px;
+}
+
+.cv-output-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cv-output-line {
+  padding: 2px 6px;
+  background: #000000;
+  color: #ffe799;
+  border-radius: 3px;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

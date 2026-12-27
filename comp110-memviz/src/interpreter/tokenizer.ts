@@ -35,7 +35,7 @@ export type Token = {
 }
 
 const KEYWORDS = new Set([
-  'def', 'return', 'None', 'True', 'False',
+  'def', 'return', 'assert', 'None', 'True', 'False',
   'class', 'if', 'elif', 'else',
   'and', 'or', 'not', 'in', 'is',
   'while', 'for',

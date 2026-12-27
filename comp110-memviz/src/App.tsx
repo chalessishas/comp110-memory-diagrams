@@ -128,7 +128,7 @@ function App() {
             <span className="brand-name">COMP110 Memory Diagrams</span>
             <span className="brand-tag">
               {mode === 'tool'
-                ? 'v0 ruleset · Python + C — colored step timeline, auto speed, stronger step labels'
+                ? 'Interactive Python & C memory visualizer · v0 ruleset'
                 : 'Quiz Practice — knowledge-organized concept drills with self-grading'}
             </span>
           </div>
@@ -235,7 +235,12 @@ function App() {
             <p className="prompt">{currentProblem.prompt}</p>
           )}
           <div className="editor-wrap">
-            <CodeEditor value={currentSource} onChange={currentSetSource} highlightedLine={snapshot?.currentLine} />
+            <CodeEditor
+              value={currentSource}
+              onChange={currentSetSource}
+              highlightedLine={snapshot?.currentLine}
+              language={language}
+            />
           </div>
         </section>
 

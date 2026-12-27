@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync, unlinkSync, rmSync } from "fs";
 import { join, resolve } from "path";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 import { renderVideo } from "@revideo/renderer";
 import { generateScript } from "./script-generator.js";
 import { synthesizeAll } from "./tts.js";
@@ -113,20 +113,33 @@ export async function runPipeline(
   // Concatenate all WAV segments into one audio file
   const concatListPath = join(audioDir, "concat.txt");
   const concatList = segmentAudios
-    .map((a) => `file '${resolve(a.filePath)}'`)
+    .map((a) => `file '${resolve(a.filePath).replace(/'/g, "'\\''")}'`)
     .join("\n");
   writeFileSync(concatListPath, concatList);
 
   const mergedAudioPath = join(audioDir, "merged.wav");
-  execSync(
-    `ffmpeg -y -f concat -safe 0 -i "${concatListPath}" -c copy "${mergedAudioPath}"`,
+  execFileSync(
+    "ffmpeg",
+    ["-y", "-f", "concat", "-safe", "0", "-i", concatListPath, "-c", "copy", mergedAudioPath],
     { stdio: "pipe" }
   );
 
   // Merge visuals-only video + TTS audio (strip any existing audio from video with -an, then add new)
   const finalVideoPath = join(absOutputDir, `${sanitizedTitle}.mp4`);
-  execSync(
-    `ffmpeg -y -i "${visualsPath}" -i "${mergedAudioPath}" -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 128k -shortest "${finalVideoPath}"`,
+  execFileSync(
+    "ffmpeg",
+    [
+      "-y",
+      "-i", visualsPath,
+      "-i", mergedAudioPath,
+      "-map", "0:v:0",
+      "-map", "1:a:0",
+      "-c:v", "copy",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-shortest",
+      finalVideoPath,
+    ],
     { stdio: "pipe" }
   );
 

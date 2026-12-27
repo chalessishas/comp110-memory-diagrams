@@ -2,7 +2,7 @@ import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import { python } from '@codemirror/lang-python'
 import { EditorView, Decoration, type DecorationSet } from '@codemirror/view'
 import { StateEffect, StateField } from '@codemirror/state'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 
 const setHighlightEffect = StateEffect.define<number | null>()
 
@@ -30,15 +30,44 @@ const highlightField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 })
 
+const EDITOR_THEME = EditorView.theme({
+  '&': {
+    fontSize: '13px',
+    fontFamily: 'SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    height: '100%',
+    minHeight: '300px',
+  },
+  '.cm-gutters': {
+    backgroundColor: '#f7fafc',
+    borderRight: '1px solid #e2e8f0',
+    color: '#a0aec0',
+  },
+  '.cm-current-step-line': {
+    backgroundColor: '#fffbea',
+    boxShadow: 'inset 3px 0 0 #f6b93b',
+  },
+})
+
 type Props = {
   value: string
   onChange: (v: string) => void
   highlightedLine?: number
   readOnly?: boolean
+  language?: 'python' | 'c'
 }
 
-export function CodeEditor({ value, onChange, highlightedLine, readOnly }: Props) {
+export function CodeEditor({ value, onChange, highlightedLine, readOnly, language = 'python' }: Props) {
   const ref = useRef<ReactCodeMirrorRef>(null)
+
+  const extensions = useMemo(
+    () => [
+      ...(language === 'python' ? [python()] : []),
+      highlightField,
+      EDITOR_THEME,
+      EditorView.lineWrapping,
+    ],
+    [language],
+  )
 
   useEffect(() => {
     const view = ref.current?.view
@@ -52,28 +81,7 @@ export function CodeEditor({ value, onChange, highlightedLine, readOnly }: Props
       value={value}
       onChange={onChange}
       readOnly={readOnly}
-      extensions={[
-        python(),
-        highlightField,
-        EditorView.theme({
-          '&': {
-            fontSize: '13px',
-            fontFamily: 'SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            height: '100%',
-            minHeight: '300px',
-          },
-          '.cm-gutters': {
-            backgroundColor: '#f7fafc',
-            borderRight: '1px solid #e2e8f0',
-            color: '#a0aec0',
-          },
-          '.cm-current-step-line': {
-            backgroundColor: '#fffbea',
-            boxShadow: 'inset 3px 0 0 #f6b93b',
-          },
-        }),
-        EditorView.lineWrapping,
-      ]}
+      extensions={extensions}
       basicSetup={{
         lineNumbers: true,
         highlightActiveLine: false,

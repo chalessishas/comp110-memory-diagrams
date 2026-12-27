@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { runC } from '../evaluator'
+import { C_PROBLEMS } from '../../../data/cProblems'
 
 describe('C evaluator — hello world (printf %d)', () => {
   const SRC = `
@@ -141,5 +142,78 @@ int main() {
 
   it('produces a runtime error mentioning "division by zero"', () => {
     expect(last.error).toMatch(/division by zero/)
+  })
+})
+
+describe('C evaluator — scoping, ++/--, comments in strings, recursion guard, and C_PROBLEMS', () => {
+  it('enforces lexical scope (callee cannot read caller local variables)', () => {
+    const src = `
+int helper() {
+    return secret;
+}
+
+int main() {
+    int secret = 42;
+    return helper();
+}
+`
+    const last = runC(src).at(-1)!
+    expect(last.error).toMatch(/unknown variable 'secret'/)
+  })
+
+  it('supports postfix and prefix ++ / -- in loops and expressions', () => {
+    const src = `
+int main() {
+    int sum = 0;
+    for (int i = 0; i < 4; i++) {
+        sum = sum + i;
+    }
+    int a = 5;
+    int b = a++;
+    int c = ++a;
+    printf("%d %d %d %d\\n", sum, a, b, c);
+    return 0;
+}
+`
+    const snaps = runC(src)
+    const last = snaps.at(-1)!
+    expect(last.error).toBeNull()
+    expect(last.output).toEqual(['6 7 5 7'])
+    // Loop update steps emit assign snapshots
+    expect(snaps.some((s) => s.event === 'assign' && s.narration.startsWith('i = '))).toBe(true)
+  })
+
+  it('preserves /* inside string literals instead of stripping as block comment', () => {
+    const src = `
+int main() {
+    printf("a /* kept */ b\\n");
+    return 0;
+}
+`
+    const last = runC(src).at(-1)!
+    expect(last.error).toBeNull()
+    expect(last.output).toEqual(['a /* kept */ b'])
+  })
+
+  it('surfaces clean runtime error on infinite recursion', () => {
+    const src = `
+int inf(int n) {
+    return inf(n + 1);
+}
+int main() {
+    return inf(0);
+}
+`
+    const last = runC(src).at(-1)!
+    expect(last.error).toMatch(/maximum recursion depth exceeded/)
+  })
+
+  it('runs all built-in C_PROBLEMS without error', () => {
+    for (const p of C_PROBLEMS) {
+      const snaps = runC(p.source)
+      const last = snaps.at(-1)!
+      expect(last.error, `${p.id} failed: ${last.error}`).toBeNull()
+      expect(last.output.length, `${p.id} produced output`).toBeGreaterThan(0)
+    }
   })
 })

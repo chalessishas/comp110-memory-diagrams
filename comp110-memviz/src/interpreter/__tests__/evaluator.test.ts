@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { run } from '../evaluator'
+import { QZ00_PROBLEMS } from '../../data/qz00Problems'
 
 const CALZONES = `def total_price(calzones: int, strombolis: int) -> int:
     """Returns the total price for the order of food, including a service fee of $3."""
@@ -601,5 +602,64 @@ print(f())
 
   it('raises Function Call Error', () => {
     expect(last.error).toContain('Function Call Error')
+  })
+})
+
+describe('evaluator — assert, forward-ref types, dict len, multi-arg print, recursion guard', () => {
+  it('supports passing and failing assert statements', () => {
+    const ok = run(`x: int = 3\nassert x == 3\nprint("ok")\n`).at(-1)!
+    expect(ok.error).toBeNull()
+    expect(ok.output).toEqual(['ok'])
+
+    const bad = run(`x: int = 3\nassert x == 4, "mismatch"\n`).at(-1)!
+    expect(bad.error).toContain('AssertionError')
+    expect(bad.error).toContain('mismatch')
+  })
+
+  it('accepts string-quoted forward-reference type annotations like "Node | None"', () => {
+    const src = `class Node:
+    val: int
+    next: "Node | None"
+
+    def __init__(self, val: int, next: "Node | None"):
+        self.val = val
+        self.next = next
+
+a: Node = Node(1, None)
+b: Node = Node(2, a)
+print(b.next.val)
+`
+    const last = run(src).at(-1)!
+    expect(last.error).toBeNull()
+    expect(last.output).toEqual(['1'])
+  })
+
+  it('supports len() on dicts and multi-arg/zero-arg print()', () => {
+    const src = `d: dict[str, int] = {"a": 1, "b": 2}
+print(len(d))
+print("x", 1, True)
+print()
+`
+    const last = run(src).at(-1)!
+    expect(last.error).toBeNull()
+    expect(last.output).toEqual(['2', 'x 1 True', ''])
+  })
+
+  it('catches infinite recursion with RecursionError instead of JS stack overflow', () => {
+    const src = `def inf(n: int) -> int:
+    return inf(n + 1)
+
+inf(0)
+`
+    const last = run(src).at(-1)!
+    expect(last.error).toContain('RecursionError')
+  })
+
+  it('runs every curated problem in QZ00_PROBLEMS without parse or runtime error', () => {
+    for (const p of QZ00_PROBLEMS) {
+      const snaps = run(p.source)
+      const last = snaps[snaps.length - 1]
+      expect(last.error, `${p.id} failed with ${last.error}`).toBeNull()
+    }
   })
 })

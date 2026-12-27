@@ -9,7 +9,7 @@ describe('COMP110 24s memory-diagram audit', () => {
     if (!p.source) continue
     it(`handles ${p.id}`, () => {
       let status = 'PASS'
-      let detail = ''
+      let detail: string
       try {
         const snapshots = run(p.source)
         const last = snapshots[snapshots.length - 1]

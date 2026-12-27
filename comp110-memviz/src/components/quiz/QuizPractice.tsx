@@ -14,10 +14,17 @@ import type {
   MemoryDiagramQuestion,
   Question,
   Topic,
-  WriteCodeQuestion,
-  WriteCodeValidator,
 } from './types'
 import { TOPIC_META } from './types'
+import {
+  gradeEvaluate,
+  gradeIdentifyLines,
+  gradeMCQ,
+  gradeMemoryDiagram,
+  gradeWriteCode,
+  type EvaluateState,
+  type GradeResult,
+} from './grading'
 import './QuizPractice.css'
 
 // --- Topic ordering for sidebar (concept progression, not quiz order) ---
@@ -42,6 +49,7 @@ const TOPIC_ORDER: Topic[] = [
 type TopicSelection = Topic | 'mistakes'
 
 const MISTAKES_STORAGE_KEY = 'comp110-quiz-practice-mistakes-v1'
+const VALID_QUESTION_IDS = new Set(QUIZ_BANK.map((q) => q.id))
 
 function loadMistakes(): Set<string> {
   if (typeof window === 'undefined') return new Set()
@@ -50,7 +58,9 @@ function loadMistakes(): Set<string> {
     if (!raw) return new Set()
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((x): x is string => typeof x === 'string'))
+    return new Set(
+      parsed.filter((x): x is string => typeof x === 'string' && VALID_QUESTION_IDS.has(x)),
+    )
   } catch {
     return new Set()
   }
@@ -122,19 +132,7 @@ function MCQAnswer({
   )
 }
 
-function gradeMCQ(q: MCQQuestion, selected: number | null) {
-  if (selected === null) return { score: 0, max: 1, correct: false, hint: 'No answer selected.' }
-  return {
-    score: selected === q.answer ? 1 : 0,
-    max: 1,
-    correct: selected === q.answer,
-    hint: selected === q.answer ? 'Correct.' : `Correct answer: ${q.choices[q.answer].label}`,
-  }
-}
-
 // --- Evaluate -----------------------------------------------------------
-
-type EvaluateState = { value: string; type: string }
 
 function EvaluateAnswer({
   q,
@@ -147,18 +145,30 @@ function EvaluateAnswer({
   submitted: boolean
   onChange: (s: EvaluateState) => void
 }) {
+  const isMultiLine = q.preferredValue.includes('\n')
   return (
     <div className="evaluate">
       <label className="evaluate-field">
         <span className="evaluate-label">Value</span>
-        <input
-          type="text"
-          className="evaluate-input"
-          value={state.value}
-          disabled={submitted}
-          placeholder={q.isError ? 'e.g., Error' : 'e.g., 14.1'}
-          onChange={(e) => onChange({ ...state, value: e.target.value })}
-        />
+        {isMultiLine ? (
+          <textarea
+            className="evaluate-input"
+            rows={3}
+            value={state.value}
+            disabled={submitted}
+            placeholder="One value per line, or comma-separated (e.g., 0, 1, 2)"
+            onChange={(e) => onChange({ ...state, value: e.target.value })}
+          />
+        ) : (
+          <input
+            type="text"
+            className="evaluate-input"
+            value={state.value}
+            disabled={submitted}
+            placeholder={q.isError ? 'e.g., Error' : 'e.g., 14.1'}
+            onChange={(e) => onChange({ ...state, value: e.target.value })}
+          />
+        )}
       </label>
       {!q.isError && (
         <label className="evaluate-field">
@@ -177,55 +187,22 @@ function EvaluateAnswer({
   )
 }
 
-function gradeEvaluate(q: EvaluateQuestion, state: EvaluateState) {
-  const v = state.value.trim()
-  const t = state.type.trim()
-  const partial: string[] = []
-
-  // Value
-  let valueScore = 0
-  const exactValueMatch = q.acceptedValues.some((a) => a.trim() === v)
-  if (exactValueMatch) {
-    valueScore = 0.5
-    if (v !== q.preferredValue) {
-      const rule = q.partialCreditRules?.[0]
-      if (rule) {
-        valueScore -= rule.deduction
-        partial.push(`Value form: ${rule.description} (-${rule.deduction})`)
-      }
-    }
-  }
-
-  // Type (or skipped if isError)
-  let typeScore = 0
-  if (q.isError) {
-    typeScore = 0.5
-  } else if (q.acceptedTypes.some((a) => a.trim().toLowerCase() === t.toLowerCase())) {
-    typeScore = 0.5
-  }
-
-  const score = Math.max(0, Math.min(1, valueScore + typeScore))
-  const correct = score === 1
-  const hint = correct
-    ? 'Correct.'
-    : `Expected value: ${q.preferredValue}` + (q.isError ? '' : ` · Type: ${q.preferredType}`)
-  return { score, max: 1, correct, hint, partial }
-}
-
 // --- Identify Lines -----------------------------------------------------
 
 function IdentifyLinesAnswer({
   q,
   selected,
   submitted,
+  correctLines,
   onToggle,
 }: {
   q: IdentifyLinesQuestion
   selected: Set<number>
   submitted: boolean
+  correctLines: number[]
   onToggle: (n: number) => void
 }) {
-  const correctSet = new Set(q.answer)
+  const correctSet = new Set(correctLines)
   return (
     <div className="identify">
       <CodeBlock code={q.code ?? ''} highlightLines={submitted ? correctSet : undefined} />
@@ -256,37 +233,6 @@ function IdentifyLinesAnswer({
   )
 }
 
-function gradeIdentifyLines(q: IdentifyLinesQuestion, selected: Set<number>) {
-  const allValidAnswers = [q.answer, ...(q.alternateAnswers ?? [])]
-  // Try each accepted answer set and take the best score.
-  let best = { score: 0, partial: [] as string[] }
-  for (const target of allValidAnswers) {
-    const targetSet = new Set(target)
-    if (q.scoring === 'all-or-nothing') {
-      const exact = targetSet.size === selected.size && [...targetSet].every((n) => selected.has(n))
-      if (exact) best = { score: 1, partial: [] }
-    } else {
-      const correct = [...selected].filter((n) => targetSet.has(n)).length
-      const wrong = [...selected].filter((n) => !targetSet.has(n)).length
-      const missed = [...targetSet].filter((n) => !selected.has(n)).length
-      // 0.3 per correct line, capped at 1, less penalty for wrongs.
-      const partialScore = Math.max(0, Math.min(1, correct * 0.3 - wrong * 0.15))
-      if (partialScore > best.score) {
-        best = {
-          score: partialScore,
-          partial:
-            wrong > 0 || missed > 0
-              ? [`${correct} of ${target.length} correct, ${wrong} wrong selection${wrong === 1 ? '' : 's'}, ${missed} missed`]
-              : [],
-        }
-      }
-    }
-  }
-  const correct = best.score === 1
-  const hint = correct ? 'Correct.' : `Correct lines: ${q.answer.join(', ')}`
-  return { ...best, max: 1, correct, hint }
-}
-
 // --- Write Code ---------------------------------------------------------
 
 function WriteCodeAnswer({
@@ -313,47 +259,6 @@ function WriteCodeAnswer({
   )
 }
 
-function runValidator(v: WriteCodeValidator, src: string): boolean {
-  if (v.kind === 'contains') return src.includes(v.needle)
-  if (v.kind === 'not-contains') return !src.includes(v.needle)
-  // regex
-  try {
-    return new RegExp(v.pattern, v.flags ?? '').test(src)
-  } catch {
-    return false
-  }
-}
-
-function gradeWriteCode(q: WriteCodeQuestion, source: string) {
-  let score = 0
-  const passed: string[] = []
-  const failed: string[] = []
-  const totalWeight = q.validators.reduce((sum, v) => sum + v.weight, 0) || 1
-  for (const v of q.validators) {
-    const ok = runValidator(v, source)
-    if (ok) {
-      score += v.weight
-      if (v.weight > 0) passed.push(v.label)
-    } else {
-      if (v.weight > 0) failed.push(v.label)
-    }
-  }
-  const normalized = Math.min(1, score / totalWeight)
-  const correct = normalized >= 0.99
-  return {
-    score: normalized,
-    max: 1,
-    correct,
-    hint: correct
-      ? 'All checks passed.'
-      : failed.length
-      ? `Missing: ${failed.join(' · ')}`
-      : 'Almost — review the sample answer below.',
-    passed,
-    failed,
-  }
-}
-
 // --- Memory Diagram -----------------------------------------------------
 
 function MemoryDiagramAnswer({
@@ -369,16 +274,16 @@ function MemoryDiagramAnswer({
 }) {
   // Run the interpreter only on reveal — avoids paying the cost while
   // the student is still tracing on paper.
-  const snapshots = useMemo<Snapshot[]>(() => {
-    if (!revealed) return []
+  const runOutcome = useMemo<{ snapshots: Snapshot[]; parseError: string | null }>(() => {
+    if (!revealed) return { snapshots: [], parseError: null }
     try {
-      return run(q.program)
+      return { snapshots: run(q.program), parseError: null }
     } catch (e) {
-      console.error('Memory diagram interpreter error', e)
-      return []
+      return { snapshots: [], parseError: (e as Error).message }
     }
   }, [q.program, revealed])
 
+  const snapshots = runOutcome.snapshots
   const [step, setStep] = useState(0)
   const stepIdx = Math.min(step, Math.max(0, snapshots.length - 1))
   const snapshot = snapshots[stepIdx] ?? null
@@ -403,6 +308,16 @@ function MemoryDiagramAnswer({
             <strong>Expected output:</strong>
             <pre className="md-expected">{q.expectedOutput}</pre>
           </div>
+          {runOutcome.parseError && (
+            <div className="error-banner">
+              <strong>Diagram error:</strong> {runOutcome.parseError}
+            </div>
+          )}
+          {snapshot?.error && (
+            <div className="error-banner">
+              <strong>Runtime error:</strong> {snapshot.error}
+            </div>
+          )}
           <div className="md-canvas-wrap">
             <DiagramCanvas snapshot={snapshot} />
           </div>
@@ -422,24 +337,6 @@ function MemoryDiagramAnswer({
       )}
     </div>
   )
-}
-
-function gradeMemoryDiagram(q: MemoryDiagramQuestion, guess: string) {
-  const norm = (s: string) =>
-    s
-      .trim()
-      .replace(/\r\n/g, '\n')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .join('\n')
-  const correct = norm(guess) === norm(q.expectedOutput)
-  return {
-    score: correct ? 1 : 0,
-    max: 1,
-    correct,
-    hint: correct ? 'Output matches.' : `Expected: ${q.expectedOutput.replace(/\n/g, ' ⏎ ')}`,
-  }
 }
 
 // --- Per-question state union -------------------------------------------
@@ -466,16 +363,6 @@ function defaultState(q: Question): QState {
   }
 }
 
-type GradeResult = {
-  score: number
-  max: number
-  correct: boolean
-  hint: string
-  partial?: string[]
-  passed?: string[]
-  failed?: string[]
-}
-
 // --- Main component -----------------------------------------------------
 
 export function QuizPractice() {
@@ -489,16 +376,27 @@ export function QuizPractice() {
   // "wrong-answers booklet" over time. Add on wrong submit, drop on
   // correct re-submit.
   const [mistakes, setMistakes] = useState<Set<string>>(loadMistakes)
+  // Snapshot of mistake IDs taken when entering the Mistakes tab so solving
+  // a mistake drops it from the sidebar count without yanking the result card
+  // off screen before the student finishes reading feedback.
+  const [mistakeQueue, setMistakeQueue] = useState<string[]>([])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    window.localStorage.setItem(MISTAKES_STORAGE_KEY, JSON.stringify([...mistakes]))
+    try {
+      window.localStorage.setItem(MISTAKES_STORAGE_KEY, JSON.stringify([...mistakes]))
+    } catch {
+      // Ignore storage quota or restricted-iframe errors.
+    }
   }, [mistakes])
 
   const topicQuestions = useMemo(() => {
-    if (topic === 'mistakes') return QUIZ_BANK.filter((q) => mistakes.has(q.id))
+    if (topic === 'mistakes') {
+      const queueSet = new Set(mistakeQueue)
+      return QUIZ_BANK.filter((q) => queueSet.has(q.id))
+    }
     return QUIZ_BANK.filter((q) => q.topic === topic)
-  }, [topic, mistakes])
+  }, [topic, mistakeQueue])
 
   const counts = useMemo(() => {
     const out: Record<Topic, number> = {} as Record<Topic, number>
@@ -507,7 +405,9 @@ export function QuizPractice() {
     return out
   }, [])
 
-  const q = topicQuestions[questionIdx]
+  const safeIdx =
+    topicQuestions.length > 0 ? Math.min(questionIdx, topicQuestions.length - 1) : 0
+  const q = topicQuestions[safeIdx]
   const state = q ? states[q.id] ?? defaultState(q) : null
   const grade = q ? submitted[q.id] : undefined
   const isSubmitted = grade !== undefined
@@ -546,9 +446,12 @@ export function QuizPractice() {
     })
   }
 
-  const handleNext = () => setQuestionIdx((i) => Math.min(i + 1, topicQuestions.length - 1))
-  const handlePrev = () => setQuestionIdx((i) => Math.max(i - 1, 0))
+  const handleNext = () => setQuestionIdx(() => Math.min(safeIdx + 1, topicQuestions.length - 1))
+  const handlePrev = () => setQuestionIdx(() => Math.max(safeIdx - 1, 0))
   const handleSwitchTopic = (t: TopicSelection) => {
+    if (t === 'mistakes') {
+      setMistakeQueue(QUIZ_BANK.filter((item) => mistakes.has(item.id)).map((item) => item.id))
+    }
     setTopic(t)
     setQuestionIdx(0)
   }
@@ -596,11 +499,11 @@ export function QuizPractice() {
             <div className="question-header">
               <div className="question-meta">
                 <span className="question-number">
-                  Question {questionIdx + 1}
+                  Question {safeIdx + 1}
                 </span>
               </div>
               <div className="question-progress">
-                {questionIdx + 1} / {topicQuestions.length}
+                {safeIdx + 1} / {topicQuestions.length}
               </div>
             </div>
 
@@ -631,6 +534,7 @@ export function QuizPractice() {
                   q={q}
                   selected={state.selected}
                   submitted={isSubmitted}
+                  correctLines={grade?.matchedAnswer ?? q.answer}
                   onToggle={(n) => {
                     const next = new Set(state.selected)
                     if (next.has(n)) next.delete(n)
@@ -648,6 +552,7 @@ export function QuizPractice() {
               )}
               {q.type === 'memory-diagram' && state.kind === 'memory-diagram' && (
                 <MemoryDiagramAnswer
+                  key={q.id}
                   q={q}
                   guess={state.guess}
                   revealed={isSubmitted}
@@ -657,7 +562,7 @@ export function QuizPractice() {
             </div>
 
             <div className="question-controls">
-              <button type="button" className="quiz-btn ghost" onClick={handlePrev} disabled={questionIdx === 0}>
+              <button type="button" className="quiz-btn ghost" onClick={handlePrev} disabled={safeIdx === 0}>
                 ← Prev
               </button>
               {!isSubmitted ? (
@@ -684,7 +589,7 @@ export function QuizPractice() {
                 type="button"
                 className="quiz-btn primary"
                 onClick={handleNext}
-                disabled={questionIdx >= topicQuestions.length - 1}
+                disabled={safeIdx >= topicQuestions.length - 1}
               >
                 Next →
               </button>
@@ -726,7 +631,7 @@ export function QuizPractice() {
                     </ul>
                   </details>
                 )}
-                {q.type === 'mcq' && q.explanation && (
+                {'explanation' in q && q.explanation && (
                   <div className="result-explain">{q.explanation}</div>
                 )}
                 {(q.type === 'write-code' || q.type === 'identify-lines') && (
